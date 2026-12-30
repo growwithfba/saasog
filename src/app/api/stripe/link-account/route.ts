@@ -4,16 +4,26 @@ import { supabaseAdmin } from '@/utils/supabaseAdmin';
 import { normalizePhone } from '@/lib/signup/phone';
 import { buildSignupEvent, resolvePromotionCode, sendSignupEvent } from '@/lib/signup/notify';
 
+const normalizeEmail = (email?: string | null) => email?.trim().toLowerCase() ?? '';
+
 /**
  * POST /api/stripe/link-account
  * Links an anonymous Stripe checkout session to a newly created Supabase user.
  *
+ * This runs right after signUp, before the email is confirmed, so there may be
+ * no login session to check and `userId` cannot be trusted on its own. The
+ * checkout itself is the proof: it must be complete, not linked to anyone else,
+ * and paid for with the same email as the account.
+ *
  * Steps:
  * 1. Retrieves the Stripe session (customer + subscription)
- * 2. Updates the Stripe customer metadata with supabase_user_id
- * 3. Updates the Stripe subscription metadata with supabase_user_id
- * 4. Upserts the Supabase profile with subscription status, type, trial info,
+ * 2. Checks the session may be linked to this user (see above). A repeat call
+ *    for the user it is already linked to succeeds without changing anything.
+ * 3. Upserts the Supabase profile with subscription status, type, trial info,
  *    name and phone (server-side, so it works before email confirmation)
+ * 4. Tags the Stripe customer, then the subscription, with supabase_user_id.
+ *    The subscription tag goes last: it marks the link as finished, so a call
+ *    that failed part-way can be retried.
  * 5. Sends the new-signup event to Zapier (best-effort, see lib/signup/notify)
  *
  * Body: { sessionId: string, userId: string, fullName?: string, phone?: string }
@@ -35,7 +45,7 @@ export async function POST(request: NextRequest) {
     const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 200) : '';
     const phone = normalizePhone(body.phone);
 
-    if (!sessionId || !userId) {
+    if (!sessionId || !userId || typeof sessionId !== 'string' || typeof userId !== 'string') {
       return NextResponse.json(
         { success: false, error: 'sessionId and userId are required' },
         { status: 400 }
@@ -64,18 +74,73 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Tag the Stripe customer with the Supabase user ID for future webhook lookups
-    await stripe.customers.update(customer.id, {
-      metadata: { supabase_user_id: userId },
-    });
+    if (session.status !== 'complete') {
+      return NextResponse.json(
+        { success: false, error: 'This checkout has not been completed' },
+        { status: 400 }
+      );
+    }
 
-    // Also tag the subscription so the webhook can find it immediately
-    await stripe.subscriptions.update(subscription.id, {
-      metadata: {
-        ...subscription.metadata,
-        supabase_user_id: userId,
-      },
-    });
+    // Never move a checkout from one user to another.
+    const linkedUserIds = [
+      session.metadata?.supabase_user_id,
+      customer.metadata?.supabase_user_id,
+      subscription.metadata?.supabase_user_id,
+    ].filter(Boolean);
+    if (linkedUserIds.some((linkedUserId) => linkedUserId !== userId)) {
+      console.warn('POST stripe/link-account: Refused, session is linked to another user', { sessionId, userId });
+      return NextResponse.json(
+        { success: false, error: 'This checkout is already linked to another account' },
+        { status: 409 }
+      );
+    }
+
+    if (subscription.metadata?.supabase_user_id === userId) {
+      return NextResponse.json({ success: true }, { status: 200 });
+    }
+
+    // The account must use the checkout email. /register signs up with the email
+    // from /api/stripe/get-session, so customer.email has to come first here too.
+    const { data: userData, error: userError } = await supabaseAdmin.auth.admin.getUserById(userId);
+    if (userError && userError.status !== 404) {
+      console.error('POST stripe/link-account: Error looking up user:', userError);
+      return NextResponse.json(
+        { success: false, error: 'Failed to verify account' },
+        { status: 500 }
+      );
+    }
+    const checkoutEmail = normalizeEmail(
+      customer.email || session.customer_email || session.customer_details?.email
+    );
+    const user = userData?.user;
+    if (!user || user.id !== userId || !checkoutEmail || normalizeEmail(user.email) !== checkoutEmail) {
+      console.warn('POST stripe/link-account: Refused, account does not match checkout', { sessionId, userId });
+      return NextResponse.json(
+        { success: false, error: 'This checkout does not match this account' },
+        { status: 403 }
+      );
+    }
+
+    // Never replace a different subscription the account already has.
+    const { data: existingProfile, error: existingProfileError } = await supabaseAdmin
+      .from('profiles')
+      .select('stripe_subscription_id')
+      .eq('id', userId)
+      .maybeSingle();
+    if (existingProfileError) {
+      console.error('POST stripe/link-account: Error reading profile:', existingProfileError);
+      return NextResponse.json(
+        { success: false, error: 'Failed to verify account' },
+        { status: 500 }
+      );
+    }
+    if (existingProfile?.stripe_subscription_id && existingProfile.stripe_subscription_id !== subscription.id) {
+      console.warn('POST stripe/link-account: Refused, account has another subscription', { sessionId, userId });
+      return NextResponse.json(
+        { success: false, error: 'This account already has a subscription' },
+        { status: 409 }
+      );
+    }
 
     // Determine subscription type
     const interval = subscription.items.data[0]?.price?.recurring?.interval;
@@ -115,6 +180,19 @@ export async function POST(request: NextRequest) {
         { status: 500 }
       );
     }
+
+    // Tag the Stripe customer with the Supabase user ID for future webhook lookups
+    await stripe.customers.update(customer.id, {
+      metadata: { supabase_user_id: userId },
+    });
+
+    // Also tag the subscription so the webhook can find it immediately
+    await stripe.subscriptions.update(subscription.id, {
+      metadata: {
+        ...subscription.metadata,
+        supabase_user_id: userId,
+      },
+    });
 
     console.log('POST stripe/link-account: Successfully linked account', {
       userId,
