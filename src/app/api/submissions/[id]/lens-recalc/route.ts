@@ -31,7 +31,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from '@/utils/supabaseAdmin';
-import { checkCap } from '@/lib/subscription';
+import { checkCap, subscriptionLockedResponse } from '@/lib/subscription';
 import { calculateMarketScore } from '@/utils/scoring';
 import { keepaService } from '@/services/keepaService';
 import { generateVettingSummary } from '@/services/vettingSummary';
@@ -120,6 +120,7 @@ export async function POST(
     // workaround: each recalc consumes a vetting slot via the
     // usage_events insert at the end of this handler). ---
     const cap = await checkCap(supabase, userId, 'vetting');
+    if (cap.state.isLocked) return subscriptionLockedResponse();
     if (!cap.allowed) {
       console.log('lens-recalc: vetting cap reached for user', {
         userId,

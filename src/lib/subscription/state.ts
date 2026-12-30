@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getAccess, type AccessFields } from './access';
 import type {
   BillingInterval,
   Tier,
@@ -24,7 +25,9 @@ export async function getTierState(
 ): Promise<TierState> {
   const { data } = await supabase
     .from('profiles')
-    .select('tier, billing_interval, trial_ends_at, current_period_start')
+    .select(
+      'tier, billing_interval, subscription_status, trial_ends_at, current_period_start, current_period_end, access_ends_at',
+    )
     .eq('id', userId)
     .maybeSingle();
 
@@ -45,5 +48,6 @@ export async function getTierState(
     currentPeriodStart,
     isInTrial,
     effectiveTier: isInTrial ? 'pro' : tier,
+    isLocked: data ? getAccess(data as AccessFields).state === 'locked' : false,
   };
 }

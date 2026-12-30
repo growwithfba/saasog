@@ -4,7 +4,7 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import type { HydratedRow } from '@/lib/discovery/types';
 import { hydrateAsins, sanitizeAsins } from '@/lib/discovery/hydrateAsins.server';
 import { hydrateCost, rowsAffordable } from '@/lib/discovery/budget';
-import { loadDiscoveryBudget, recordDiscoverySpend } from '@/lib/discovery/budget.server';
+import { budgetExhaustedResponse, loadDiscoveryBudget, recordDiscoverySpend } from '@/lib/discovery/budget.server';
 
 /**
  * Largest page the UI offers. Each row costs 2 provider tokens to hydrate, so
@@ -58,6 +58,7 @@ export async function POST(request: NextRequest) {
     // fetched best-rank-first until the day's budget runs out, and the
     // response says how many were left so the UI can tell the user.
     const budget = await loadDiscoveryBudget(supabase, admin, user);
+    if (budget.locked) return budgetExhaustedResponse(budget);
     const { rows: byAsin, failed, fetched, skipped } = await hydrateAsins(admin, requested, {
       maxRows: rowsAffordable(budget.remaining),
     });
