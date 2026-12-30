@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/utils/supabaseServer'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
+import { supabaseAdmin } from '@/utils/supabaseAdmin'
 
 export async function GET(
   request: NextRequest,
@@ -67,11 +68,12 @@ export async function GET(
         }
 
         // Look up the owner's display name so the public view can show
-        // "Shared by ...". Uses profiles (publicly SELECT-able) — fallback
-        // to "Anonymous" if the row is missing a name.
+        // "Shared by ...". Profiles are private to their owner, so this reads
+        // just the name with the admin client, after the access check above.
+        // Fallback to "Anonymous" if the row is missing a name.
         let ownerDisplayName: string | null = null;
         if (submission.user_id) {
-          const { data: profile } = await serverSupabase
+          const { data: profile } = await supabaseAdmin
             .from('profiles')
             .select('full_name, username')
             .eq('id', submission.user_id)
