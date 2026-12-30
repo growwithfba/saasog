@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { AlertTriangle, X } from 'lucide-react';
+import { UPDATE_PAYMENT_HREF } from '@/lib/subscription/paths';
 
 /** Warns a member whose payment failed, while they still have access. */
 const PaymentGraceBanner = ({ endsAt }: { endsAt: Date }) => {
@@ -17,15 +19,13 @@ const PaymentGraceBanner = ({ endsAt }: { endsAt: Date }) => {
     >
       <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0 text-amber-500" />
       <p className="flex-1 text-sm text-gray-700 dark:text-slate-200">
-        Your last payment didn&apos;t go through. You have full access until {date}. To update
-        your card, email{' '}
-        <a
-          href="mailto:support@bloomengine.ai?subject=Update%20my%20payment%20method"
+        Your last payment didn&apos;t go through. You have full access until {date}.{' '}
+        <Link
+          href={UPDATE_PAYMENT_HREF}
           className="font-medium text-blue-600 dark:text-blue-400 hover:underline"
         >
-          support@bloomengine.ai
-        </a>
-        .
+          Update your card
+        </Link>
       </p>
       <button
         type="button"
