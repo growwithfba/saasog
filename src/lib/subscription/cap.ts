@@ -42,6 +42,11 @@ export async function checkCap(
   const state = await getTierState(supabase, userId);
   const limit = TIER_LIMITS[state.effectiveTier][action];
 
+  // Access has ended: refuse on every tier, including otherwise-unlimited Pro.
+  if (state.isLocked) {
+    return { allowed: false, used: 0, limit, remaining: 0, state };
+  }
+
   if (limit === null) {
     return {
       allowed: true,

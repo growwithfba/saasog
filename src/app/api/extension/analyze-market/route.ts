@@ -36,6 +36,7 @@ import { calculateMarketScore } from '@/utils/scoring';
 import {
   corsPreflight,
   deriveEffectiveLensTier,
+  LENS_PROFILE_COLUMNS,
   extensionResponse,
   lensFeatures,
   resolveExtensionToken,
@@ -100,7 +101,7 @@ export async function POST(request: NextRequest) {
 
     const { data: profile } = await supabaseAdmin
       .from('profiles')
-      .select('tier, subscription_status, trial_ends_at')
+      .select(LENS_PROFILE_COLUMNS)
       .eq('id', resolved.userId)
       .maybeSingle();
 

@@ -101,3 +101,13 @@ describe('recordDiscoverySpend', () => {
     });
   });
 });
+
+describe('loadDiscoveryBudget for a member whose access has ended', () => {
+  it('allows no spend, even on Pro', async () => {
+    const c = fakeClient({
+      profile: { tier: 'pro', subscription_status: 'CANCELED', access_ends_at: '2020-01-01T00:00:00Z' },
+    });
+    const b = await loadDiscoveryBudget(c, c, user('member@example.com'));
+    expect(b).toMatchObject({ locked: true, remaining: 0 });
+  });
+});

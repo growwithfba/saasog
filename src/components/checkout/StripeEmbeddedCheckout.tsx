@@ -53,7 +53,7 @@ interface Props {
 // Reuse the promise across re-renders so the SDK isn't re-fetched.
 let cachedStripePromise: Promise<Stripe | null> | null = null;
 
-function getStripePromise(): Promise<Stripe | null> {
+export function getStripePromise(): Promise<Stripe | null> {
   if (cachedStripePromise) return cachedStripePromise;
   const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
   if (!publishableKey) {

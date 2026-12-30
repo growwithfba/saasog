@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabaseServer';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from '@/utils/supabaseAdmin';
-import { checkCap } from '@/lib/subscription';
+import { checkCap, subscriptionLockedResponse } from '@/lib/subscription';
 
 // PATCH /api/submissions/[id]
 // Body A — apply an adjustment (competitor removal + recalc):
@@ -159,6 +159,7 @@ export async function PATCH(
     // call. Symmetrical with /api/submissions/[id]/lens-recalc — both
     // paths consume a vetting slot and share the same gating.
     const adjustCap = await checkCap(supabase, userId, 'vetting');
+    if (adjustCap.state.isLocked) return subscriptionLockedResponse();
     if (!adjustCap.allowed) {
       console.log('PATCH adjust: vetting cap reached', {
         userId,

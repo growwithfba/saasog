@@ -62,7 +62,9 @@ export async function GET(request: NextRequest) {
       supabaseAdmin.auth.admin.getUserById(resolved.userId),
       supabaseAdmin
         .from('profiles')
-        .select('tier, subscription_status, subscription_type, trial_ends_at, full_name')
+        .select(
+          'tier, subscription_type, full_name, subscription_status, trial_ends_at, current_period_start, current_period_end, access_ends_at',
+        )
         .eq('id', resolved.userId)
         .maybeSingle(),
       supabaseAdmin
