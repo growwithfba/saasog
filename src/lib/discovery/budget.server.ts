@@ -1,6 +1,7 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { getTierState } from '@/lib/subscription/state';
+import { subscriptionLockedResponse } from '@/lib/subscription/lockedResponse';
 import {
   BUDGET_EXHAUSTED_MESSAGE,
   BUDGET_WINDOW_MS,
@@ -29,7 +30,8 @@ export async function loadDiscoveryBudget(
 ): Promise<BudgetState> {
   if (isBudgetExempt(user.email)) return budgetState(null, 0, true);
 
-  const { effectiveTier } = await getTierState(userClient, user.id);
+  const { effectiveTier, isLocked } = await getTierState(userClient, user.id);
+  if (isLocked) return { ...budgetState(0, 0, false), locked: true };
   const limit = DISCOVERY_DAILY_BUDGET[effectiveTier];
   if (limit === null) return budgetState(null, 0, false);
 
@@ -78,6 +80,7 @@ export async function recordDiscoverySpend(
 
 /** The 429 every Discovery route returns when the budget cannot cover a run. */
 export function budgetExhaustedResponse(budget: BudgetState) {
+  if (budget.locked) return subscriptionLockedResponse();
   return NextResponse.json(
     {
       success: false,

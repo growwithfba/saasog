@@ -15,6 +15,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash, randomBytes } from 'node:crypto';
 import { supabaseAdmin } from '@/utils/supabaseAdmin';
+import { getAccess, type AccessFields } from './subscription/access';
 import type { Tier } from './subscription/tiers';
 
 // -----------------------------------------------------------------------------
@@ -253,11 +254,10 @@ export type LensFeatures = {
 
 // Minimum profile shape needed to derive a Lens tier. All five
 // /api/extension/* routes that gate behavior must select these columns.
-export type LensProfileFields = {
-  tier: Tier | null;
-  subscription_status: string | null;
-  trial_ends_at: string | null;
-};
+export type LensProfileFields = AccessFields & { tier: Tier | null };
+
+export const LENS_PROFILE_COLUMNS =
+  'tier, subscription_status, trial_ends_at, current_period_start, current_period_end, access_ends_at' as const;
 
 /**
  * Display tier — what the popup badge shows ("Free" / "Core" / "Pro").
@@ -267,14 +267,15 @@ export type LensProfileFields = {
  * grants Pro *features* but the customer purchased Core. Only callers
  * that need to gate features should use `deriveEffectiveLensTier`.
  *
- * Returns 'free' when the user has no active subscription regardless
- * of stored tier — a canceled-but-was-Pro user should see the upsell.
+ * Returns 'free' when the user has no active subscription and no remaining
+ * access (payment grace, or time already paid for) regardless of stored tier — a canceled-but-was-Pro user should see the upsell.
  */
 export function deriveLensTier(profile: LensProfileFields | null): LensTier {
   if (!profile) return 'free';
   const isPaying =
     profile.subscription_status === 'ACTIVE' ||
-    profile.subscription_status === 'TRIALING';
+    profile.subscription_status === 'TRIALING' ||
+    getAccess(profile).state === 'ending';
   if (!isPaying) return 'free';
   return profile.tier ?? 'core';
 }

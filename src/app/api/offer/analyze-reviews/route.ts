@@ -9,7 +9,7 @@ import generateReviewAnalysisJSON, {
   generateSSPRecommendationsFromInsights,
   improveSSPIdea
 } from '@/services/analyzeAnthropic';
-import { checkCap } from '@/lib/subscription';
+import { checkCap, subscriptionLockedResponse } from '@/lib/subscription';
 
 // Interface for parsed review from CSV
 interface Review {
@@ -549,6 +549,7 @@ export async function POST(request: NextRequest) {
       // never spend tokens on a request we'd reject afterward. Counts
       // ssp_generate% rows in usage_events for the current period.
       const cap = await checkCap(serverSupabase, user.id, 'ssp');
+      if (cap.state.isLocked) return subscriptionLockedResponse();
       if (!cap.allowed) {
         console.log('analyze-reviews: SSP cap reached for user', {
           userId: user.id,

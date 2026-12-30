@@ -6,7 +6,7 @@ import { computeKeepaAnalysis } from '@/lib/keepa/compute';
 import { detectMarketEvents } from '@/lib/marketClimate/events';
 import { buildCompetitorProfiles } from '@/lib/marketClimate/competitorProfile';
 import { generateMarketClimateNarration } from '@/services/marketClimateNarration';
-import { getTierState } from '@/lib/subscription';
+import { getTierState, subscriptionLockedResponse } from '@/lib/subscription';
 import type { Tier } from '@/lib/subscription';
 
 export const dynamic = 'force-dynamic';
@@ -182,7 +182,8 @@ export async function POST(request: Request) {
     const bypassRefreshLimit = REFRESH_LIMIT_BYPASS_EMAILS.has(userEmail);
 
     if (!bypassRefreshLimit) {
-      const { effectiveTier } = await getTierState(supabase, userData.user.id);
+      const { effectiveTier, isLocked } = await getTierState(supabase, userData.user.id);
+      if (isLocked) return subscriptionLockedResponse();
       const dailyLimit = DAILY_REGEN_LIMIT[effectiveTier];
 
       if (dailyLimit !== null) {

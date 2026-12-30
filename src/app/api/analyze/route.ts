@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/utils/supabaseServer'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
-import { checkCap } from '@/lib/subscription'
+import { checkCap, subscriptionLockedResponse } from '@/lib/subscription'
 import { calculateMarketScore } from '@/utils/scoring'
 
 export async function POST(request: NextRequest) {
@@ -99,6 +99,7 @@ export async function POST(request: NextRequest) {
     // 402 when used >= limit. The 402 payload includes the cap state so
     // the client can render the upgrade modal without a second call.
     const cap = await checkCap(dbClient, actualUserId, 'vetting');
+    if (cap.state.isLocked) return subscriptionLockedResponse();
     if (!cap.allowed) {
       console.log('API: vetting cap reached for user', {
         userId: actualUserId,

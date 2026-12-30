@@ -4,9 +4,11 @@ import { CreditCard, AlertTriangle, ArrowRight, LogOut } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/utils/supabaseClient';
 
+export type BlockReason = 'canceled' | 'no_subscription' | 'payment_failed';
+
 interface SubscriptionBlockModalProps {
   isOpen: boolean;
-  reason?: 'canceled' | 'no_subscription';
+  reason?: BlockReason;
 }
 
 const SubscriptionBlockModal = ({ isOpen, reason = 'canceled' }: SubscriptionBlockModalProps) => {
@@ -14,7 +16,16 @@ const SubscriptionBlockModal = ({ isOpen, reason = 'canceled' }: SubscriptionBlo
 
   if (!isOpen) return null;
 
+  const isPaymentFailed = reason === 'payment_failed';
+
   const handleGoToSubscription = () => {
+    // Members can't update a card in the app yet, and /plans would start a
+    // second subscription, so a failed payment goes to support.
+    if (isPaymentFailed) {
+      window.location.href =
+        'mailto:support@bloomengine.ai?subject=Update%20my%20payment%20method';
+      return;
+    }
     router.push('/subscription');
   };
 
@@ -25,11 +36,15 @@ const SubscriptionBlockModal = ({ isOpen, reason = 'canceled' }: SubscriptionBlo
 
   const isNoSubscription = reason === 'no_subscription';
 
-  const title = isNoSubscription ? 'Get Started with BloomEngine' : 'Subscription Cancelled';
-  const description = isNoSubscription
+  const title = isPaymentFailed
+    ? 'Your Payment Didn\'t Go Through'
+    : isNoSubscription ? 'Get Started with BloomEngine' : 'Subscription Cancelled';
+  const description = isPaymentFailed
+    ? 'We couldn\'t process your last payment, so your access is paused. Your work is saved. Contact support to update your card and pick up where you left off.'
+    : isNoSubscription
     ? 'You need an active subscription to start using BloomEngine. Choose a plan and unlock all the tools you need to grow your business.'
     : 'Your subscription has been cancelled. To continue using BloomEngine and access all features, please resubscribe to one of our plans.';
-  const buttonLabel = isNoSubscription ? 'View Subscription Plans' : 'View Subscription Plans';
+  const buttonLabel = isPaymentFailed ? 'Contact Support' : 'View Subscription Plans';
 
   return (
     <>
