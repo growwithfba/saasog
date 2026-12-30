@@ -64,6 +64,8 @@ export interface BudgetState {
   /** max(0, limit - used); null when unlimited or exempt. */
   remaining: number | null;
   exempt: boolean;
+  /** The member's access has ended; nothing may be spent. */
+  locked?: boolean;
 }
 
 export function searchCost(asinCount: number): number {

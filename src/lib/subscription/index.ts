@@ -8,3 +8,5 @@ export type {
 } from './tiers';
 export { getTierState } from './state';
 export { checkCap } from './cap';
+export { getAccess } from './access';
+export { subscriptionLockedResponse } from './lockedResponse';

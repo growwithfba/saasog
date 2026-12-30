@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { supabaseAdmin } from '@/utils/supabaseAdmin';
 import { priceIdToTier } from '@/lib/subscription/stripeMapping';
+import { isStaleSubscriptionEvent, nextAccessEnd } from '@/lib/subscription/access';
 import { sendMetaCAPIEvent } from '@/lib/meta-capi.server';
 import { inviteMemberToSkool } from '@/lib/skool.server';
 import { randomUUID } from 'crypto';
@@ -264,12 +265,25 @@ async function handleSubscriptionUpdate(subscription: Stripe.Subscription, strip
   // Check if this is the user's first subscription
   const { data: existingProfile, error: profileError } = await supabaseAdmin
     .from('profiles')
-    .select('has_used_trial, first_subscription_date')
+    .select(
+      'has_used_trial, first_subscription_date, stripe_subscription_id, subscription_status, trial_ends_at, current_period_start, current_period_end, access_ends_at',
+    )
     .eq('id', supabaseUserId)
     .single();
 
   if (profileError && profileError.code !== 'PGRST116') {
+    // Throw so Stripe redelivers: without the current row we can't tell a
+    // first failed payment from a retry, or a stale subscription from a live one.
     console.error('POST stripe/webhook: Error fetching existing profile:', profileError);
+    throw new Error(`Failed to read profile: ${profileError.message}`);
+  }
+
+  if (isStaleSubscriptionEvent(existingProfile, subscription.id, subscription.status)) {
+    console.log('POST stripe/webhook: ignoring event for a replaced subscription', {
+      userId: supabaseUserId,
+      subscriptionId: subscription.id,
+    });
+    return;
   }
 
   console.log('POST stripe/webhook: Existing profile data', {
@@ -288,6 +302,12 @@ async function handleSubscriptionUpdate(subscription: Stripe.Subscription, strip
     trial_ends_at: trialEndsAt,
     current_period_start: currentPeriodStart,
     current_period_end: currentPeriodEnd,
+    access_ends_at: nextAccessEnd({
+      stripeStatus: subscription.status,
+      periodEnd: currentPeriodEnd,
+      canceledForNonPayment: subscription.cancellation_details?.reason === 'payment_failed',
+      existing: existingProfile,
+    }),
     stripe_customer_id: stripeCustomerId,
     stripe_subscription_id: subscription.id,
   };
@@ -399,11 +419,30 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription, stri
 
   // Update profile to CANCELED status
   // Keep subscription_type if it exists (don't update it)
-  const { data: existingProfile } = await supabaseAdmin
+  const { data: existingProfile, error: profileError } = await supabaseAdmin
     .from('profiles')
-    .select('subscription_type')
+    .select(
+      'subscription_type, stripe_subscription_id, subscription_status, trial_ends_at, current_period_start, current_period_end, access_ends_at',
+    )
     .eq('id', supabaseUserId)
     .single();
+
+  if (profileError && profileError.code !== 'PGRST116') {
+    throw new Error(`Failed to read profile on deletion: ${profileError.message}`);
+  }
+
+  if (isStaleSubscriptionEvent(existingProfile, subscription.id, 'canceled')) {
+    console.log('POST stripe/webhook: ignoring deletion of a replaced subscription', {
+      userId: supabaseUserId,
+      subscriptionId: subscription.id,
+    });
+    return;
+  }
+
+  // Stripe v20 keeps the period on the item; fall back for older payloads.
+  const periodEndTs =
+    (subscription.items?.data[0] as { current_period_end?: number } | undefined)?.current_period_end ??
+    (subscription as Stripe.Subscription & { current_period_end?: number }).current_period_end;
 
   const { error } = await supabaseAdmin
     .from('profiles')
@@ -411,6 +450,12 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription, stri
       id: supabaseUserId,
       subscription_status: 'CANCELED',
       subscription_type: existingProfile?.subscription_type || null,
+      access_ends_at: nextAccessEnd({
+        stripeStatus: 'canceled',
+        periodEnd: periodEndTs ? new Date(periodEndTs * 1000).toISOString() : null,
+        canceledForNonPayment: subscription.cancellation_details?.reason === 'payment_failed',
+        existing: existingProfile,
+      }),
       updated_at: new Date().toISOString(),
     }, {
       onConflict: 'id'

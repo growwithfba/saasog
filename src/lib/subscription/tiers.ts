@@ -57,6 +57,8 @@ export interface TierState {
    * experience during evaluation). Otherwise = stored tier.
    */
   effectiveTier: Tier;
+  /** Access has ended (see access.ts). Gated actions must be refused. */
+  isLocked: boolean;
 }
 
 export interface CapCheck {

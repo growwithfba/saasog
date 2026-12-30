@@ -6,14 +6,17 @@ import { supabase } from '@/utils/supabaseClient';
 import { useUser } from '@/context/UserContext';
 import { useDispatch } from 'react-redux';
 import { setUser } from '@/store/authSlice';
-import SubscriptionBlockModal from './SubscriptionBlockModal';
+import SubscriptionBlockModal, { type BlockReason } from './SubscriptionBlockModal';
+import PaymentGraceBanner from './PaymentGraceBanner';
+import { getAccess } from '@/lib/subscription/access';
 
 const SubscriptionCheck = ({ children }: { children: React.ReactNode }) => {
   const pathname = usePathname();
   const { user } = useUser();
   const dispatch = useDispatch();
   const [showModal, setShowModal] = useState(false);
-  const [modalReason, setModalReason] = useState<'canceled' | 'no_subscription'>('canceled');
+  const [modalReason, setModalReason] = useState<BlockReason>('canceled');
+  const [graceEndsAt, setGraceEndsAt] = useState<Date | null>(null);
   const [isChecking, setIsChecking] = useState(true);
 
   // Pages that are excluded from the subscription check
@@ -47,7 +50,9 @@ const SubscriptionCheck = ({ children }: { children: React.ReactNode }) => {
         // shown the "Get Started" modal on every page.
         const { data: profile, error } = await supabase
           .from('profiles')
-          .select('subscription_status, subscription_type, tier, trial_ends_at')
+          .select(
+            'subscription_type, tier, subscription_status, trial_ends_at, current_period_start, current_period_end, access_ends_at',
+          )
           .eq('id', user.id)
           .single();
 
@@ -70,11 +75,21 @@ const SubscriptionCheck = ({ children }: { children: React.ReactNode }) => {
           );
           const hasTier = profile.tier === 'core' || profile.tier === 'pro';
 
+          // A plan on the row is not enough once an unpaid or canceled
+          // subscription has run out (see lib/subscription/access.ts).
+          const access = getAccess(profile);
+          setGraceEndsAt(
+            access.state === 'ending' && access.paymentFailed ? access.endsAt : null,
+          );
+
           // New gate: any tier OR an active trial = access. Fall back
           // to the legacy subscription_status check only when the new
           // columns are unpopulated (true brand-new users who haven't
           // hit Stripe yet).
-          if (hasTier || trialIsActive) {
+          if (access.state === 'locked') {
+            setModalReason(access.paymentFailed ? 'payment_failed' : 'canceled');
+            setShowModal(true);
+          } else if (hasTier || trialIsActive) {
             setShowModal(false);
           } else if (profile.subscription_status === 'CANCELED') {
             setModalReason('canceled');
@@ -113,6 +128,7 @@ const SubscriptionCheck = ({ children }: { children: React.ReactNode }) => {
   return (
     <>
       {children}
+      {user && graceEndsAt && !showModal && <PaymentGraceBanner endsAt={graceEndsAt} />}
       <SubscriptionBlockModal isOpen={showModal} reason={modalReason} />
     </>
   );
