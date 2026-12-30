@@ -30,6 +30,7 @@ const SubscriptionCheck = ({ children }: { children: React.ReactNode }) => {
       // Skip check for excluded paths
       if (isExcludedPath) {
         setShowModal(false);
+        setGraceEndsAt(null);
         setIsChecking(false);
         return;
       }
