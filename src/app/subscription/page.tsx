@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -21,6 +21,7 @@ import { supabase } from '@/utils/supabaseClient';
 import { Footer } from '@/components/layout/Footer';
 import { CheckoutModal } from '@/components/checkout/CheckoutModal';
 import { ManageSubscriptionModal } from '@/components/subscription/ManageSubscriptionModal';
+import { UpdatePaymentMethod } from '@/components/subscription/UpdatePaymentMethod';
 import type { BillingInterval, Tier } from '@/lib/subscription/tiers';
 
 interface CapDetail {
@@ -63,6 +64,7 @@ const TIER_DISPLAY: Record<Tier, { name: string; tagline: string; icon: typeof S
 
 function SubscriptionContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [usage, setUsage] = useState<UsagePayload | null>(null);
   const [usageLoading, setUsageLoading] = useState(true);
   const [usageError, setUsageError] = useState<string | null>(null);
@@ -124,6 +126,13 @@ function SubscriptionContent() {
     } finally {
       setReactivating(false);
     }
+  };
+
+  const handlePaymentUpdated = async (message: string) => {
+    // Drop ?update-payment so the form stays closed after the reload below.
+    router.replace('/subscription');
+    setCancelMessage({ kind: 'success', message });
+    await loadUsage();
   };
 
   if (usageLoading) {
@@ -265,6 +274,11 @@ function SubscriptionContent() {
             </div>
           )}
         </div>
+
+        <UpdatePaymentMethod
+          initiallyOpen={searchParams.has('update-payment')}
+          onDone={handlePaymentUpdated}
+        />
 
         {/* Usage Card */}
         <div className="bg-white/90 dark:bg-slate-800/50 backdrop-blur-xl rounded-2xl border border-gray-200 dark:border-slate-700/50 p-8 shadow-lg mb-6">
