@@ -38,6 +38,7 @@ interface UsagePayload {
   isInTrial: boolean;
   trialEndsAt: string | null;
   currentPeriodStart: string | null;
+  hasSubscription: boolean;
   cancelAtPeriodEnd: boolean;
   cancelAt: string | null;
   caps: { vetting: CapDetail; ssp: CapDetail };
@@ -275,10 +276,13 @@ function SubscriptionContent() {
           )}
         </div>
 
-        <UpdatePaymentMethod
-          initiallyOpen={searchParams.has('update-payment')}
-          onDone={handlePaymentUpdated}
-        />
+        {/* Comped accounts have no Stripe subscription, so no card to replace. */}
+        {usage.hasSubscription && (
+          <UpdatePaymentMethod
+            initiallyOpen={searchParams.has('update-payment')}
+            onDone={handlePaymentUpdated}
+          />
+        )}
 
         {/* Usage Card */}
         <div className="bg-white/90 dark:bg-slate-800/50 backdrop-blur-xl rounded-2xl border border-gray-200 dark:border-slate-700/50 p-8 shadow-lg mb-6">
