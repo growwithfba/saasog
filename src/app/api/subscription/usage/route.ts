@@ -20,6 +20,7 @@ import type { GatedAction } from '@/lib/subscription';
  *
  *   Response:
  *     { success: true, tier, billingInterval, isInTrial, trialEndsAt,
+ *       hasSubscription (false for comped accounts, which have no card),
  *       caps: { vetting: CapCheck, ssp: CapCheck } }
  */
 
@@ -66,7 +67,7 @@ export async function GET(request: NextRequest) {
     // Stripe is unreachable, the page still renders with cancel state unknown.
     let cancelAtPeriodEnd = false;
     let cancelAt: string | null = null;
-    const { data: subRow } = await supabase
+    const { data: subRow, error: subError } = await supabase
       .from('profiles')
       .select('stripe_subscription_id')
       .eq('id', user.id)
@@ -90,6 +91,8 @@ export async function GET(request: NextRequest) {
       isInTrial: state.isInTrial,
       trialEndsAt: state.trialEndsAt,
       currentPeriodStart: state.currentPeriodStart,
+      // If the lookup failed, don't hide billing from someone who may be paying.
+      hasSubscription: !!subError || !!subRow?.stripe_subscription_id,
       cancelAtPeriodEnd,
       cancelAt,
       caps: {
