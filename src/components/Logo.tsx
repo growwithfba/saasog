@@ -12,9 +12,9 @@ interface LogoProps {
   alt?: string;
   href?: string;
   priority?: boolean;
-  /** 'dark' pins the dark-mode colours regardless of theme — for headers
-   *  that are always dark (AppHeader), where the silver "Bloom" would
-   *  otherwise flip to slate and vanish in light mode. */
+  /** 'dark' pins the dark-mode colours regardless of theme. The always-dark
+   *  pages (login, register, plans) use it so "Bloom" stays silver there
+   *  even when the member's theme is light. */
   tone?: 'auto' | 'dark';
 }
 
